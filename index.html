@@ -1,0 +1,1544 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Operasjonsdashboard – Sanntidsovervåking</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-primary: #0d1117;
+      --bg-secondary: #161b22;
+      --bg-card: #1c2128;
+      --bg-elevated: #21262d;
+      --border: #30363d;
+      --text-primary: #e6edf3;
+      --text-secondary: #8b949e;
+      --text-muted: #6e7681;
+      --accent: #00B5A3;
+      --accent-dim: rgba(0, 181, 163, 0.15);
+      --accent-glow: rgba(0, 181, 163, 0.4);
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --green-bg: rgba(63, 185, 80, 0.12);
+      --yellow-bg: rgba(210, 153, 34, 0.12);
+      --red-bg: rgba(248, 81, 73, 0.12);
+      --radius: 8px;
+      --shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    /* Header */
+    .header {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+      position: sticky;
+      top: 0;
+      z-index: 200;
+    }
+
+    .header-left { display: flex; align-items: center; gap: 0.75rem; }
+
+    .logo {
+      width: 36px; height: 36px;
+      background: var(--accent);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 0.75rem; color: #0d1117;
+    }
+
+    .header h1 { font-size: 1.125rem; font-weight: 600; letter-spacing: -0.02em; }
+    .header h1 span { color: var(--accent); }
+
+    .header-meta {
+      display: flex; align-items: center; gap: 1.25rem;
+      font-size: 0.8125rem; color: var(--text-secondary);
+    }
+
+    .live-badge {
+      display: flex; align-items: center; gap: 0.4rem;
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .live-dot {
+      width: 8px; height: 8px;
+      background: var(--accent);
+      border-radius: 50%;
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; box-shadow: 0 0 0 0 var(--accent-glow); }
+      50% { opacity: 0.7; box-shadow: 0 0 0 6px transparent; }
+    }
+
+    /* Data sources – compact */
+    .data-sources {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      padding: 0.5rem 2rem;
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      overflow-x: auto;
+    }
+
+    .source-chip {
+      display: flex; align-items: center; gap: 0.35rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 0.25rem 0.625rem;
+      font-size: 0.6875rem;
+      white-space: nowrap;
+      transition: border-color 0.3s;
+    }
+
+    .source-chip.connected { border-color: rgba(0, 181, 163, 0.35); }
+
+    .source-icon {
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.55rem;
+      background: var(--accent-dim);
+      color: var(--accent);
+    }
+
+    .source-status {
+      width: 5px; height: 5px;
+      border-radius: 50%;
+      background: var(--green);
+      animation: blink 3s ease-in-out infinite;
+    }
+
+    .source-chip.external .source-status { background: var(--yellow); animation-delay: 1s; }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .source-name { color: var(--text-primary); font-weight: 500; }
+    .source-label { color: var(--text-muted); }
+
+    /* Tabs */
+    .tabs {
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      padding: 0 2rem;
+      display: flex;
+      gap: 0.25rem;
+      overflow-x: auto;
+      position: sticky;
+      top: 65px;
+      z-index: 150;
+    }
+
+    .tab-btn {
+      background: none;
+      border: none;
+      color: var(--text-secondary);
+      font-size: 0.8125rem;
+      font-weight: 500;
+      padding: 0.875rem 1.25rem;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition: color 0.2s, border-color 0.2s;
+      white-space: nowrap;
+    }
+
+    .tab-btn:hover { color: var(--text-primary); }
+    .tab-btn.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    /* Layout */
+    .main {
+      padding: 1.75rem clamp(1.25rem, 2.5vw, 2.5rem) 2.5rem;
+      width: 100%;
+      max-width: none;
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .overview-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.75rem;
+      align-items: start;
+    }
+
+    @media (max-width: 1100px) {
+      .overview-grid { grid-template-columns: 1fr; }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 1rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--bg-elevated);
+    }
+
+    .card-title {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+    }
+
+    .card-badge {
+      font-size: 0.6875rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 10px;
+      background: var(--accent-dim);
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .card-body { padding: 1.5rem; }
+
+    .section-gap { margin-bottom: 1.75rem; }
+
+    /* Stats row – clickable, smaller numbers */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.75rem;
+    }
+
+    @media (max-width: 768px) {
+      .stats-row { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .stat-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.125rem 1.25rem;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .stat-box:hover { border-color: var(--accent); }
+    .stat-box.active { border-color: var(--accent); background: var(--accent-dim); }
+
+    .stat-value { font-size: 1.125rem; font-weight: 700; color: var(--accent); }
+    .stat-label { font-size: 0.6875rem; color: var(--text-muted); margin-top: 0.25rem; }
+
+    /* Unit list (compact) */
+    .unit-list { display: flex; flex-direction: column; gap: 0.5rem; }
+
+    .unit-row {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.875rem 1.125rem;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.15s;
+    }
+
+    .unit-row:hover { border-color: var(--accent); background: rgba(0, 181, 163, 0.05); }
+
+    .unit-row.status-green { border-left: 3px solid var(--green); }
+    .unit-row.status-yellow { border-left: 3px solid var(--yellow); }
+    .unit-row.status-red { border-left: 3px solid var(--red); }
+
+    .status-dot {
+      width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+    }
+    .status-dot.green { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .status-dot.yellow { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+    .status-dot.red { background: var(--red); box-shadow: 0 0 8px var(--red); animation: pulse-red 1.5s infinite; }
+
+    @keyframes pulse-red {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    .unit-row-info { flex: 1; min-width: 0; }
+    .unit-name { font-size: 0.875rem; font-weight: 600; }
+    .unit-location { font-size: 0.75rem; color: var(--text-muted); }
+    .unit-activity { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; margin-left: auto; }
+    .unit-activity .time { color: var(--text-secondary); }
+
+    /* Side panel */
+    .panel-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 300;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.25s, visibility 0.25s;
+    }
+
+    .panel-overlay.open { opacity: 1; visibility: visible; }
+
+    .side-panel {
+      position: fixed;
+      top: 0; right: 0;
+      width: min(400px, 100vw);
+      height: 100vh;
+      background: var(--bg-card);
+      border-left: 1px solid var(--border);
+      z-index: 301;
+      transform: translateX(100%);
+      transition: transform 0.3s ease;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow);
+    }
+
+    .side-panel.open { transform: translateX(0); }
+
+    .panel-header {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--bg-elevated);
+    }
+
+    .panel-title { font-size: 1rem; font-weight: 600; }
+    .panel-close {
+      background: none; border: none; color: var(--text-secondary);
+      font-size: 1.5rem; cursor: pointer; line-height: 1; padding: 0.25rem;
+    }
+    .panel-close:hover { color: var(--text-primary); }
+
+    .panel-body { padding: 1.5rem; overflow-y: auto; flex: 1; }
+
+    .panel-section { margin-bottom: 1.5rem; }
+    .panel-section-title {
+      font-size: 0.6875rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 0.75rem;
+    }
+
+    .panel-metrics { display: flex; flex-direction: column; gap: 0.625rem; }
+
+    .metric-row {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.8125rem;
+      padding: 0.5rem 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .metric-label { color: var(--text-muted); }
+    .metric-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .panel-status-badge {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      padding: 0.35rem 0.75rem;
+      border-radius: 20px;
+      font-size: 0.75rem;
+      font-weight: 500;
+    }
+
+    .panel-status-badge.green { background: var(--green-bg); color: var(--green); }
+    .panel-status-badge.yellow { background: var(--yellow-bg); color: var(--yellow); }
+    .panel-status-badge.red { background: var(--red-bg); color: var(--red); }
+
+    /* Action list (merged alerts + maintenance) */
+    .action-list { display: flex; flex-direction: column; gap: 0.625rem; }
+
+    .action-item {
+      padding: 1rem 1.125rem;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      border-left: 3px solid var(--accent);
+    }
+
+    .action-item.critical { border-left-color: var(--red); }
+    .action-item.warning { border-left-color: var(--yellow); }
+    .action-item.info { border-left-color: var(--accent); }
+    .action-item.maintenance { border-left-color: var(--yellow); }
+    .action-item.maintenance.high { border-left-color: var(--red); }
+
+    .action-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; margin-bottom: 0.375rem; }
+    .action-title { font-size: 0.8125rem; font-weight: 600; }
+    .action-badge {
+      font-size: 0.625rem;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+
+    .action-badge.critical { background: var(--red-bg); color: var(--red); }
+    .action-badge.warning { background: var(--yellow-bg); color: var(--yellow); }
+    .action-badge.info { background: var(--accent-dim); color: var(--accent); }
+
+    .action-body { font-size: 0.8125rem; color: var(--text-secondary); }
+    .action-meta { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.375rem; }
+    .action-action { margin-top: 0.5rem; font-size: 0.75rem; color: var(--accent); font-weight: 500; }
+
+    /* Sensor tab */
+    .sensor-controls {
+      display: flex; align-items: center; gap: 1rem;
+      margin-bottom: 1.5rem;
+      flex-wrap: wrap;
+    }
+
+    .sensor-controls label { font-size: 0.8125rem; color: var(--text-secondary); }
+
+    .sensor-current {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    @media (max-width: 600px) {
+      .sensor-current { grid-template-columns: 1fr; }
+    }
+
+    .sensor-kpi {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.125rem 1.25rem;
+      text-align: center;
+    }
+
+    .sensor-kpi-label { font-size: 0.6875rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .sensor-kpi-value {
+      font-size: 1.25rem; font-weight: 700; margin-top: 0.375rem;
+      font-variant-numeric: tabular-nums;
+      transition: color 0.3s;
+    }
+    .sensor-kpi-value.flash { color: var(--accent); }
+
+    .chart-container {
+      position: relative;
+      height: clamp(280px, 35vh, 420px);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem;
+    }
+
+    /* Maintenance tab */
+    .maint-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.75rem;
+    }
+
+    @media (max-width: 600px) {
+      .maint-stats { grid-template-columns: 1fr; }
+    }
+
+    .maint-stat {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.125rem 1.25rem;
+      text-align: center;
+    }
+
+    .maint-stat-value { font-size: 1.125rem; font-weight: 700; }
+    .maint-stat-label { font-size: 0.6875rem; color: var(--text-muted); margin-top: 0.25rem; }
+
+    .maint-list { display: flex; flex-direction: column; gap: 0.625rem; }
+
+    .maint-item {
+      display: flex; align-items: center; gap: 1.25rem;
+      padding: 1rem 1.25rem;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .risk-score {
+      min-width: 44px; height: 44px;
+      border-radius: var(--radius);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.875rem; font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .risk-high { background: var(--red-bg); color: var(--red); }
+    .risk-medium { background: var(--yellow-bg); color: var(--yellow); }
+    .risk-low { background: var(--green-bg); color: var(--green); }
+
+    .maint-info { flex: 1; min-width: 0; }
+    .maint-days {
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      margin-left: auto;
+      text-align: right;
+    }
+    .maint-unit { font-size: 0.875rem; font-weight: 600; }
+    .maint-reason { font-size: 0.8125rem; color: var(--text-secondary); margin-top: 0.25rem; }
+    .maint-meta { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.375rem; }
+
+    /* Scenario simulator */
+    .sim-controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    @media (max-width: 900px) {
+      .sim-controls { grid-template-columns: 1fr 1fr; }
+    }
+
+    @media (max-width: 768px) {
+      .sim-controls { grid-template-columns: 1fr; }
+    }
+
+    .control-group { display: flex; flex-direction: column; gap: 0.625rem; }
+
+    .control-label {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      display: flex; justify-content: space-between;
+    }
+
+    .control-label span { color: var(--accent); font-weight: 600; }
+
+    select, input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    select {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text-primary);
+      padding: 0.625rem 0.875rem;
+      font-size: 0.8125rem;
+      cursor: pointer;
+    }
+
+    input[type="range"] {
+      height: 6px;
+      background: var(--border);
+      border-radius: 3px;
+      outline: none;
+      -webkit-appearance: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px; height: 16px;
+      background: var(--accent);
+      border-radius: 50%;
+      cursor: pointer;
+      box-shadow: 0 0 8px var(--accent-glow);
+    }
+
+    .sim-output {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    @media (max-width: 900px) {
+      .sim-output { grid-template-columns: 1fr; }
+    }
+
+    .kpi-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.125rem;
+      text-align: center;
+    }
+
+    .kpi-card.current { border-color: rgba(248, 81, 73, 0.3); }
+    .kpi-card.recommended { border-color: rgba(0, 181, 163, 0.5); background: var(--accent-dim); }
+
+    .kpi-label { font-size: 0.6875rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-value { font-size: 1.375rem; font-weight: 700; margin: 0.375rem 0; font-variant-numeric: tabular-nums; }
+    .kpi-card.current .kpi-value { color: var(--red); }
+    .kpi-card.recommended .kpi-value { color: var(--accent); }
+    .kpi-delta { font-size: 0.75rem; color: var(--text-secondary); }
+
+    .chart-legend {
+      display: flex; gap: 1.5rem; justify-content: center;
+      margin-top: 1rem; font-size: 0.75rem;
+    }
+
+    .legend-item { display: flex; align-items: center; gap: 0.4rem; color: var(--text-secondary); }
+    .legend-swatch { width: 12px; height: 3px; border-radius: 2px; }
+    .legend-swatch.current { background: #f85149; }
+    .legend-swatch.recommended { background: var(--accent); }
+
+    .sim-description {
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+      padding: 1rem 1.25rem;
+      background: var(--bg-elevated);
+      border-radius: var(--radius);
+      border-left: 3px solid var(--accent);
+      margin-bottom: 1.5rem;
+    }
+
+    .filter-hint {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-bottom: 1rem;
+    }
+
+    .filter-hint button {
+      background: none; border: none; color: var(--accent);
+      cursor: pointer; font-size: inherit; text-decoration: underline;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg-primary); }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+    @media (max-width: 768px) {
+      .header, .data-sources, .tabs, .main { padding-left: 1.25rem; padding-right: 1.25rem; }
+      .tabs { top: auto; }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="header">
+    <div class="header-left">
+      <div class="logo">OPS</div>
+      <h1>Operasjons<span>dashboard</span></h1>
+    </div>
+    <div class="header-meta">
+      <div class="live-badge"><span class="live-dot"></span> Sanntid</div>
+      <span id="clock"></span>
+      <span id="last-update">Oppdatert: –</span>
+    </div>
+  </header>
+
+  <div class="data-sources" id="data-sources"></div>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="oversikt" role="tab" aria-selected="true">Oversikt</button>
+    <button class="tab-btn" data-tab="sensordata" role="tab" aria-selected="false">Sensordata</button>
+    <button class="tab-btn" data-tab="vedlikehold" role="tab" aria-selected="false">Vedlikehold</button>
+    <button class="tab-btn" data-tab="simulator" role="tab" aria-selected="false">Scenario-simulator</button>
+  </nav>
+
+  <main class="main">
+
+    <!-- OVERSIKT -->
+    <div class="tab-panel active" id="tab-oversikt" role="tabpanel">
+      <div class="stats-row" id="stats-row"></div>
+
+      <div class="overview-grid section-gap">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Enheter</span>
+            <span class="card-badge" id="unit-count">8 enheter</span>
+          </div>
+          <div class="card-body">
+            <div class="filter-hint" id="filter-hint" style="display:none">
+              Filtrert visning. <button type="button" id="clear-filter">Vis alle</button>
+            </div>
+            <div class="unit-list" id="unit-list"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Handlingsliste</span>
+            <span class="card-badge" id="action-count">0 handlinger</span>
+          </div>
+          <div class="card-body">
+            <div class="action-list" id="action-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SENSORDATA -->
+    <div class="tab-panel" id="tab-sensordata" role="tabpanel">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Live sensordata</span>
+          <span class="card-badge">Siste 30 min</span>
+        </div>
+        <div class="card-body">
+          <div class="sensor-controls">
+            <label for="sensor-unit-select">Velg enhet</label>
+            <select id="sensor-unit-select"></select>
+          </div>
+          <div class="sensor-current" id="sensor-current"></div>
+          <div class="chart-container">
+            <canvas id="sensor-chart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VEDLIKEHOLD -->
+    <div class="tab-panel" id="tab-vedlikehold" role="tabpanel">
+      <div class="maint-stats" id="maint-stats"></div>
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Risikovurdering per enhet</span>
+          <span class="card-badge">Sortert etter score</span>
+        </div>
+        <div class="card-body">
+          <div class="maint-list" id="maint-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SCENARIO-SIMULATOR -->
+    <div class="tab-panel" id="tab-simulator" role="tabpanel">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Scenario-simulator</span>
+          <span class="card-badge">Hva-hvis analyse</span>
+        </div>
+        <div class="card-body">
+          <div class="sim-description" id="sim-description"></div>
+
+          <div class="sim-controls">
+            <div class="control-group">
+              <label class="control-label">Scenario</label>
+              <select id="scenario-select">
+                <option value="postpone">Utsett service på enhet</option>
+                <option value="consumption">Økt forbruk</option>
+                <option value="strategy">Reaktiv vs. proaktiv strategi</option>
+              </select>
+            </div>
+            <div class="control-group" id="param-1-group">
+              <label class="control-label" id="param-1-label">Enhet <span id="param-1-value">Enhet B</span></label>
+              <select id="param-1-select"></select>
+            </div>
+            <div class="control-group" id="param-2-group">
+              <label class="control-label" id="param-2-label">Utsettelse <span id="param-2-value">2 uker</span></label>
+              <input type="range" id="param-2-range" min="1" max="8" value="2" step="1">
+            </div>
+          </div>
+
+          <div class="sim-output" id="sim-kpis"></div>
+
+          <div class="chart-container">
+            <canvas id="scenario-chart"></canvas>
+          </div>
+          <div class="chart-legend">
+            <div class="legend-item"><span class="legend-swatch current"></span> Nåværende kurs</div>
+            <div class="legend-item"><span class="legend-swatch recommended"></span> Anbefalt handling</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Side panel -->
+  <div class="panel-overlay" id="panel-overlay"></div>
+  <aside class="side-panel" id="side-panel">
+    <div class="panel-header">
+      <span class="panel-title" id="panel-title">Enhet</span>
+      <button class="panel-close" id="panel-close" aria-label="Lukk">&times;</button>
+    </div>
+    <div class="panel-body" id="panel-body"></div>
+  </aside>
+
+  <script>
+    // ─── Data model ───────────────────────────────────────────────
+    const UNITS = [
+      { id: 'A', name: 'Enhet A', location: 'Lokasjon 1', status: 'green', baseTemp: 42, baseConsumption: 12.4, baseHours: 4820 },
+      { id: 'B', name: 'Enhet B', location: 'Lokasjon 2', status: 'yellow', baseTemp: 58, baseConsumption: 18.7, baseHours: 6100 },
+      { id: 'C', name: 'Enhet C', location: 'Lokasjon 1', status: 'green', baseTemp: 39, baseConsumption: 11.2, baseHours: 3200 },
+      { id: 'D', name: 'Enhet D', location: 'Lokasjon 3', status: 'red', baseTemp: 72, baseConsumption: 24.1, baseHours: 7800 },
+      { id: 'E', name: 'Enhet E', location: 'Lokasjon 2', status: 'green', baseTemp: 44, baseConsumption: 13.8, baseHours: 4100 },
+      { id: 'F', name: 'Enhet F', location: 'Lokasjon 4', status: 'yellow', baseTemp: 55, baseConsumption: 16.3, baseHours: 5500 },
+      { id: 'G', name: 'Enhet G', location: 'Lokasjon 3', status: 'green', baseTemp: 41, baseConsumption: 12.9, baseHours: 2900 },
+      { id: 'H', name: 'Enhet H', location: 'Lokasjon 4', status: 'green', baseTemp: 38, baseConsumption: 10.5, baseHours: 1800 },
+    ];
+
+    const DATA_SOURCES = [
+      { icon: '⚡', name: 'Sensordata', label: 'Enheter', connected: true },
+      { icon: '🔧', name: 'Vedlikeholdslogg', label: 'Servicehistorikk', connected: true },
+      { icon: '📍', name: 'Posisjon', label: 'Lokasjon per enhet', connected: true },
+      { icon: '🌤', name: 'Værdata', label: 'Ekstern kontekst', connected: true, external: true },
+    ];
+
+    const MAINT_REASONS = {
+      high: [
+        'Driftstimer nærmer seg servicegrense (+94 % av intervall)',
+        'Temperaturavvik over terskel siste 48 timer',
+        'Økt vibrasjon indikerer slitasje på hovedkomponent',
+        'Forbruksøkning 22 % over baseline siste uke',
+      ],
+      medium: [
+        'Planlagt service om 18 dager – forberedelse anbefalt',
+        'Moderat avvik i energiforbruk',
+        'Siste service utført for 11 måneder siden',
+        'Eksterne værforhold øker belastning (+8 °C)',
+      ],
+      low: [
+        'Rutinemessig inspeksjon anbefalt innen 60 dager',
+        'Alle parametre innenfor normalområde',
+        'Lav risiko basert på historisk mønster',
+      ],
+    };
+
+    const STATUS_LABELS = { green: 'Operativ', yellow: 'Krever oppmerksomhet', red: 'Kritisk' };
+    const HISTORY_POINTS = 30;
+    const HISTORY_INTERVAL_MS = 60000;
+
+    let liveData = {};
+    let sensorHistory = {};
+    let alerts = [];
+    let maintenanceItems = [];
+    let scenarioChart = null;
+    let sensorChart = null;
+    let statusFilter = null;
+    let selectedSensorUnit = 'A';
+    let simulatorInitialized = false;
+
+    function initLiveData() {
+      UNITS.forEach(u => {
+        liveData[u.id] = {
+          temp: u.baseTemp,
+          consumption: u.baseConsumption,
+          hours: u.baseHours,
+          lastActivity: Date.now() - Math.random() * 300000,
+        };
+        sensorHistory[u.id] = [];
+        const now = Date.now();
+        for (let i = HISTORY_POINTS - 1; i >= 0; i--) {
+          sensorHistory[u.id].push({
+            time: now - i * HISTORY_INTERVAL_MS,
+            temp: u.baseTemp + (Math.random() - 0.5) * 4,
+            consumption: u.baseConsumption + (Math.random() - 0.5) * 2,
+            hours: u.baseHours - (HISTORY_POINTS - i) * 0.02,
+          });
+        }
+      });
+    }
+
+    // ─── Tabs ─────────────────────────────────────────────────────
+    function setupTabs() {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tab = btn.dataset.tab;
+          document.querySelectorAll('.tab-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.tab === tab);
+            b.setAttribute('aria-selected', b.dataset.tab === tab);
+          });
+          document.querySelectorAll('.tab-panel').forEach(p => {
+            p.classList.toggle('active', p.id === `tab-${tab}`);
+          });
+          if (tab === 'simulator' && !simulatorInitialized) {
+            setupSimulator();
+            simulatorInitialized = true;
+          }
+          if (tab === 'sensordata' && !sensorChart) {
+            initSensorChart();
+            renderSensorTab(true);
+          }
+        });
+      });
+    }
+
+    // ─── Side panel ───────────────────────────────────────────────
+    function openPanel(unitId) {
+      const u = UNITS.find(x => x.id === unitId);
+      const d = liveData[u.id];
+      const score = computeRiskScore(u);
+      const daysToService = Math.max(1, Math.round(90 - (d.hours / 8000) * 90));
+
+      document.getElementById('panel-title').textContent = u.name;
+      document.getElementById('panel-body').innerHTML = `
+        <div class="panel-section">
+          <div class="panel-section-title">Status</div>
+          <span class="panel-status-badge ${u.status}">${STATUS_LABELS[u.status]}</span>
+        </div>
+        <div class="panel-section">
+          <div class="panel-section-title">Lokasjon</div>
+          <div style="font-size:0.875rem">${u.location}</div>
+        </div>
+        <div class="panel-section">
+          <div class="panel-section-title">Live målinger</div>
+          <div class="panel-metrics">
+            <div class="metric-row"><span class="metric-label">Temperatur</span><span class="metric-value">${d.temp.toFixed(1)} °C</span></div>
+            <div class="metric-row"><span class="metric-label">Forbruk</span><span class="metric-value">${d.consumption.toFixed(1)} kWh</span></div>
+            <div class="metric-row"><span class="metric-label">Driftstimer</span><span class="metric-value">${Math.floor(d.hours).toLocaleString('nb-NO')} t</span></div>
+          </div>
+        </div>
+        <div class="panel-section">
+          <div class="panel-section-title">Vedlikehold</div>
+          <div class="panel-metrics">
+            <div class="metric-row"><span class="metric-label">Risikoscore</span><span class="metric-value">${score}</span></div>
+            <div class="metric-row"><span class="metric-label">Estimert service</span><span class="metric-value">Om ${daysToService} dager</span></div>
+            <div class="metric-row"><span class="metric-label">Siste aktivitet</span><span class="metric-value">${formatRelativeTime(d.lastActivity)}</span></div>
+          </div>
+        </div>
+      `;
+      document.getElementById('panel-overlay').classList.add('open');
+      document.getElementById('side-panel').classList.add('open');
+    }
+
+    function closePanel() {
+      document.getElementById('panel-overlay').classList.remove('open');
+      document.getElementById('side-panel').classList.remove('open');
+    }
+
+    function setupPanel() {
+      document.getElementById('panel-close').addEventListener('click', closePanel);
+      document.getElementById('panel-overlay').addEventListener('click', closePanel);
+    }
+
+    // ─── Render: Data sources ─────────────────────────────────────
+    function renderDataSources() {
+      document.getElementById('data-sources').innerHTML = DATA_SOURCES.map(s => `
+        <div class="source-chip connected ${s.external ? 'external' : ''}">
+          <span class="source-icon">${s.icon}</span>
+          <span class="source-name">${s.name}</span>
+          <span class="source-label">· ${s.label}</span>
+          <span class="source-status"></span>
+        </div>
+      `).join('');
+    }
+
+    // ─── Render: Stats (clickable filters) ────────────────────────
+    function renderStats() {
+      const green = UNITS.filter(u => u.status === 'green').length;
+      const yellow = UNITS.filter(u => u.status === 'yellow').length;
+      const red = UNITS.filter(u => u.status === 'red').length;
+
+      const filters = [
+        { key: null, value: UNITS.length, label: 'Totalt enheter', color: 'var(--accent)' },
+        { key: 'green', value: green, label: 'Operative', color: 'var(--green)' },
+        { key: 'yellow', value: yellow, label: 'Krever oppmerksomhet', color: 'var(--yellow)' },
+        { key: 'red', value: red, label: 'Kritisk', color: 'var(--red)' },
+      ];
+
+      document.getElementById('stats-row').innerHTML = filters.map(f => `
+        <div class="stat-box ${statusFilter === f.key ? 'active' : ''}" data-filter="${f.key ?? 'all'}">
+          <div class="stat-value" style="color:${f.color}">${f.value}</div>
+          <div class="stat-label">${f.label}</div>
+        </div>
+      `).join('');
+
+      document.querySelectorAll('.stat-box').forEach(box => {
+        box.addEventListener('click', () => {
+          const f = box.dataset.filter;
+          statusFilter = f === 'all' ? null : f;
+          renderStats();
+          renderUnits();
+        });
+      });
+    }
+
+    // ─── Render: Units (compact list) ─────────────────────────────
+    function formatRelativeTime(ts) {
+      const diff = Math.floor((Date.now() - ts) / 1000);
+      if (diff < 60) return `${diff}s siden`;
+      if (diff < 3600) return `${Math.floor(diff / 60)}m siden`;
+      return `${Math.floor(diff / 3600)}t siden`;
+    }
+
+    function getFilteredUnits() {
+      if (!statusFilter) return UNITS;
+      return UNITS.filter(u => u.status === statusFilter);
+    }
+
+    function renderUnits() {
+      const filtered = getFilteredUnits();
+      document.getElementById('unit-count').textContent =
+        statusFilter ? `${filtered.length} av ${UNITS.length} enheter` : `${UNITS.length} enheter`;
+      document.getElementById('filter-hint').style.display = statusFilter ? 'block' : 'none';
+
+      document.getElementById('unit-list').innerHTML = filtered.map(u => {
+        const d = liveData[u.id];
+        return `
+          <div class="unit-row status-${u.status}" data-unit="${u.id}">
+            <span class="status-dot ${u.status}"></span>
+            <div class="unit-row-info">
+              <div class="unit-name">${u.name}</div>
+              <div class="unit-location">${u.location}</div>
+            </div>
+            <div class="unit-activity">Siste aktivitet: <span class="time">${formatRelativeTime(d.lastActivity)}</span></div>
+          </div>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.unit-row').forEach(row => {
+        row.addEventListener('click', () => openPanel(row.dataset.unit));
+      });
+    }
+
+    document.getElementById('clear-filter').addEventListener('click', () => {
+      statusFilter = null;
+      renderStats();
+      renderUnits();
+    });
+
+    // ─── Maintenance data ─────────────────────────────────────────
+    function computeRiskScore(u) {
+      const d = liveData[u.id];
+      let score = 0;
+      if (u.status === 'red') score += 40;
+      else if (u.status === 'yellow') score += 22;
+      score += Math.min(30, (d.hours / 8000) * 30);
+      score += Math.min(20, Math.max(0, (d.temp - 50) * 0.8));
+      score += Math.min(10, Math.max(0, (d.consumption - 15) * 1.5));
+      return Math.min(99, Math.round(score + Math.random() * 5));
+    }
+
+    function getMaintenanceItems() {
+      return UNITS.map(u => {
+        const score = computeRiskScore(u);
+        const level = score >= 65 ? 'high' : score >= 40 ? 'medium' : 'low';
+        const reasons = MAINT_REASONS[level];
+        const reason = reasons[UNITS.indexOf(u) % reasons.length];
+        const daysToService = Math.max(1, Math.round(90 - (liveData[u.id].hours / 8000) * 90));
+        return { unit: u, score, level, reason, daysToService };
+      }).sort((a, b) => b.score - a.score);
+    }
+
+    // ─── Alerts ───────────────────────────────────────────────────
+    function generateAlerts() {
+      const templates = [
+        { unit: 'D', type: 'critical', title: 'Kritisk temperaturavvik', body: 'Enhet D rapporterer 72 °C – over sikkerhetsgrense på 65 °C.', action: 'Anbefalt: Stans drift og bestill akutt service' },
+        { unit: 'B', type: 'warning', title: 'Servicefrist nærmer seg', body: 'Enhet B har 94 % av serviceintervall brukt opp.', action: 'Anbefalt: Planlegg service innen 12 dager' },
+        { unit: 'F', type: 'warning', title: 'Økt energiforbruk', body: 'Enhet F viser 12 % høyere forbruk enn forventet baseline.', action: 'Anbefalt: Inspeksjon av filter og kjølesystem' },
+        { unit: null, type: 'info', title: 'Værvarsel påvirker Lokasjon 3', body: 'Ekstern datakilde: Høy lufttemperatur (+8 °C) neste 3 dager.', action: 'Anbefalt: Øk overvåkingsfrekvens for Enhet D og G' },
+        { unit: 'A', type: 'info', title: 'Proaktiv anbefaling', body: 'Enhet A viser stabile mønstre – vurder å utvide serviceintervall.', action: 'Anbefalt: Kjør scenario-simulator for validering' },
+      ];
+
+      alerts = templates.map((t, i) => ({
+        ...t,
+        time: Date.now() - i * 120000 - Math.random() * 60000,
+      }));
+    }
+
+    const URGENCY_ORDER = { critical: 0, warning: 1, maintenance_high: 2, maintenance_medium: 3, info: 4, maintenance_low: 5 };
+
+    function renderActionList() {
+      maintenanceItems = getMaintenanceItems();
+
+      const maintActions = maintenanceItems
+        .filter(item => item.level !== 'low')
+        .map(item => ({
+          type: 'maintenance',
+          urgency: item.level === 'high' ? 'maintenance_high' : 'maintenance_medium',
+          badge: item.level === 'high' ? 'critical' : 'warning',
+          title: `Vedlikehold: ${item.unit.name}`,
+          body: item.reason,
+          action: `Estimert servicebehov om ${item.daysToService} dager`,
+          time: null,
+          score: item.score,
+        }));
+
+      const alertActions = alerts.map(a => ({
+        type: 'alert',
+        urgency: a.type,
+        badge: a.type,
+        title: a.title,
+        body: a.body,
+        action: a.action,
+        time: a.time,
+        score: a.type === 'critical' ? 100 : a.type === 'warning' ? 70 : 30,
+      }));
+
+      const combined = [...alertActions, ...maintActions].sort((a, b) => {
+        const ua = URGENCY_ORDER[a.urgency] ?? 99;
+        const ub = URGENCY_ORDER[b.urgency] ?? 99;
+        if (ua !== ub) return ua - ub;
+        return (b.score || 0) - (a.score || 0);
+      });
+
+      document.getElementById('action-count').textContent = `${combined.length} handlinger`;
+      document.getElementById('action-list').innerHTML = combined.map(a => `
+        <div class="action-item ${a.badge} ${a.type === 'maintenance' ? 'maintenance' + (a.urgency === 'maintenance_high' ? ' high' : '') : ''}">
+          <div class="action-top">
+            <span class="action-title">${a.title}</span>
+            <span class="action-badge ${a.badge}">${a.badge === 'critical' ? 'Kritisk' : a.badge === 'warning' ? 'Advarsel' : 'Info'}</span>
+          </div>
+          <div class="action-body">${a.body}</div>
+          ${a.time ? `<div class="action-meta">${formatRelativeTime(a.time)}</div>` : ''}
+          <div class="action-action">→ ${a.action}</div>
+        </div>
+      `).join('');
+    }
+
+    // ─── Render: Maintenance tab ──────────────────────────────────
+    function renderMaintenanceTab() {
+      maintenanceItems = getMaintenanceItems();
+      const critical = maintenanceItems.filter(i => i.level === 'high').length;
+      const planned = maintenanceItems.filter(i => i.level === 'medium').length;
+      const ok = maintenanceItems.filter(i => i.level === 'low').length;
+
+      document.getElementById('maint-stats').innerHTML = `
+        <div class="maint-stat">
+          <div class="maint-stat-value" style="color:var(--red)">${critical}</div>
+          <div class="maint-stat-label">Kritiske</div>
+        </div>
+        <div class="maint-stat">
+          <div class="maint-stat-value" style="color:var(--yellow)">${planned}</div>
+          <div class="maint-stat-label">Planlagt service</div>
+        </div>
+        <div class="maint-stat">
+          <div class="maint-stat-value" style="color:var(--green)">${ok}</div>
+          <div class="maint-stat-label">Ingen umiddelbar handling</div>
+        </div>
+      `;
+
+      document.getElementById('maint-list').innerHTML = maintenanceItems.map(item => `
+        <div class="maint-item">
+          <div class="risk-score risk-${item.level === 'high' ? 'high' : item.level === 'medium' ? 'medium' : 'low'}">${item.score}</div>
+          <div class="maint-info">
+            <div class="maint-unit">${item.unit.name} · ${item.unit.location}</div>
+            <div class="maint-reason">${item.reason}</div>
+          </div>
+          <div class="maint-days">Om ${item.daysToService} dager</div>
+        </div>
+      `).join('');
+    }
+
+    // ─── Sensor tab ───────────────────────────────────────────────
+    function setupSensorTab() {
+      const select = document.getElementById('sensor-unit-select');
+      select.innerHTML = UNITS.map(u => `<option value="${u.id}">${u.name} (${u.location})</option>`).join('');
+      select.value = selectedSensorUnit;
+      select.addEventListener('change', () => {
+        selectedSensorUnit = select.value;
+        renderSensorTab(true);
+      });
+    }
+
+    function formatTimeLabel(ts) {
+      return new Date(ts).toLocaleTimeString('nb-NO', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function renderSensorTab(flash = false) {
+      const u = UNITS.find(x => x.id === selectedSensorUnit);
+      const d = liveData[selectedSensorUnit];
+      const history = sensorHistory[selectedSensorUnit];
+      const flashClass = flash ? 'flash' : '';
+
+      document.getElementById('sensor-current').innerHTML = `
+        <div class="sensor-kpi">
+          <div class="sensor-kpi-label">Temperatur</div>
+          <div class="sensor-kpi-value ${flashClass}">${d.temp.toFixed(1)} °C</div>
+        </div>
+        <div class="sensor-kpi">
+          <div class="sensor-kpi-label">Forbruk</div>
+          <div class="sensor-kpi-value ${flashClass}">${d.consumption.toFixed(1)} kWh</div>
+        </div>
+        <div class="sensor-kpi">
+          <div class="sensor-kpi-label">Driftstimer</div>
+          <div class="sensor-kpi-value ${flashClass}">${Math.floor(d.hours).toLocaleString('nb-NO')} t</div>
+        </div>
+      `;
+
+      if (sensorChart && history.length) {
+        sensorChart.data.labels = history.map(h => formatTimeLabel(h.time));
+        sensorChart.data.datasets[0].data = history.map(h => h.temp);
+        sensorChart.data.datasets[1].data = history.map(h => h.consumption);
+        sensorChart.data.datasets[2].data = history.map(h => h.hours);
+        sensorChart.update('none');
+      }
+    }
+
+    function initSensorChart() {
+      const ctx = document.getElementById('sensor-chart').getContext('2d');
+      const history = sensorHistory[selectedSensorUnit];
+      sensorChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: history.map(h => formatTimeLabel(h.time)),
+          datasets: [
+            {
+              label: 'Temperatur (°C)',
+              data: history.map(h => h.temp),
+              borderColor: '#f85149',
+              backgroundColor: 'transparent',
+              borderWidth: 2,
+              tension: 0.3,
+              pointRadius: 0,
+              yAxisID: 'y',
+            },
+            {
+              label: 'Forbruk (kWh)',
+              data: history.map(h => h.consumption),
+              borderColor: '#00B5A3',
+              backgroundColor: 'transparent',
+              borderWidth: 2,
+              tension: 0.3,
+              pointRadius: 0,
+              yAxisID: 'y1',
+            },
+            {
+              label: 'Driftstimer',
+              data: history.map(h => h.hours),
+              borderColor: '#d29922',
+              backgroundColor: 'transparent',
+              borderWidth: 2,
+              tension: 0.3,
+              pointRadius: 0,
+              yAxisID: 'y2',
+              hidden: true,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { intersect: false, mode: 'index' },
+          plugins: {
+            legend: {
+              display: true,
+              labels: { color: '#8b949e', font: { size: 11 }, boxWidth: 12 },
+            },
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(48, 54, 61, 0.6)' },
+              ticks: { color: '#6e7681', font: { size: 10 }, maxTicksLimit: 8 },
+            },
+            y: {
+              position: 'left',
+              grid: { color: 'rgba(48, 54, 61, 0.6)' },
+              ticks: { color: '#f85149', font: { size: 10 } },
+              title: { display: true, text: '°C', color: '#6e7681', font: { size: 10 } },
+            },
+            y1: {
+              position: 'right',
+              grid: { drawOnChartArea: false },
+              ticks: { color: '#00B5A3', font: { size: 10 } },
+              title: { display: true, text: 'kWh', color: '#6e7681', font: { size: 10 } },
+            },
+            y2: {
+              display: false,
+            },
+          },
+        },
+      });
+    }
+
+    // ─── Live update loop ─────────────────────────────────────────
+    function tickLiveData() {
+      UNITS.forEach(u => {
+        const d = liveData[u.id];
+        d.temp += (Math.random() - 0.5) * 2;
+        d.temp = Math.max(30, Math.min(80, d.temp));
+        d.consumption += (Math.random() - 0.5) * 0.8;
+        d.consumption = Math.max(8, Math.min(30, d.consumption));
+        d.hours += Math.random() * 0.05;
+        if (Math.random() > 0.7) d.lastActivity = Date.now();
+
+        const hist = sensorHistory[u.id];
+        hist.push({ time: Date.now(), temp: d.temp, consumption: d.consumption, hours: d.hours });
+        if (hist.length > HISTORY_POINTS) hist.shift();
+      });
+
+      renderUnits();
+      renderActionList();
+      renderMaintenanceTab();
+
+      const sensorTabActive = document.getElementById('tab-sensordata').classList.contains('active');
+      if (sensorTabActive) {
+        renderSensorTab(true);
+        setTimeout(() => renderSensorTab(false), 600);
+      }
+
+      const now = new Date();
+      document.getElementById('last-update').textContent =
+        `Oppdatert: ${now.toLocaleTimeString('nb-NO')}`;
+    }
+
+    function updateClock() {
+      document.getElementById('clock').textContent =
+        new Date().toLocaleString('nb-NO', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    }
+
+    // ─── Scenario Simulator ─────────────────────────────────────────
+    const SCENARIO_DESCRIPTIONS = {
+      postpone: 'Simuler effekten av å utsette planlagt service. Juster enhet og antall uker for å se estimert risikoøkning og potensielle kostnader.',
+      consumption: 'Modeller hvordan økt energiforbruk påvirker tid til neste servicebehov og total driftskostnad over tid.',
+      strategy: 'Sammenlign reaktiv (vent-til-det-går-i-stykker) vs. proaktiv (planlagt vedlikehold) servicestrategi over 6 måneder.',
+    };
+
+    function setupSimulator() {
+      const select = document.getElementById('param-1-select');
+      select.innerHTML = UNITS.map(u => `<option value="${u.id}">${u.name} (${u.location})</option>`).join('');
+      select.value = 'B';
+
+      document.getElementById('scenario-select').addEventListener('change', onScenarioChange);
+      document.getElementById('param-1-select').addEventListener('change', updateSimulator);
+      document.getElementById('param-2-range').addEventListener('input', updateSimulator);
+
+      onScenarioChange();
+      initScenarioChart();
+      updateSimulator();
+    }
+
+    function onScenarioChange() {
+      const scenario = document.getElementById('scenario-select').value;
+      document.getElementById('sim-description').textContent = SCENARIO_DESCRIPTIONS[scenario];
+
+      const p1Group = document.getElementById('param-1-group');
+      const p2Group = document.getElementById('param-2-group');
+      const p1Label = document.getElementById('param-1-label');
+      const p2Label = document.getElementById('param-2-label');
+      const range = document.getElementById('param-2-range');
+
+      if (scenario === 'postpone') {
+        p1Group.style.display = 'flex';
+        p1Label.innerHTML = 'Enhet <span id="param-1-value"></span>';
+        p2Group.style.display = 'flex';
+        p2Label.innerHTML = 'Utsettelse <span id="param-2-value"></span>';
+        range.min = 1; range.max = 8; range.value = 2;
+        document.getElementById('param-1-select').style.display = 'block';
+      } else if (scenario === 'consumption') {
+        p1Group.style.display = 'flex';
+        p1Label.innerHTML = 'Enhet <span id="param-1-value"></span>';
+        p2Group.style.display = 'flex';
+        p2Label.innerHTML = 'Forbruksøkning <span id="param-2-value"></span>';
+        range.min = 5; range.max = 30; range.value = 15;
+        document.getElementById('param-1-select').style.display = 'block';
+      } else {
+        p1Group.style.display = 'none';
+        p2Group.style.display = 'flex';
+        p2Label.innerHTML = 'Proaktiv andel <span id="param-2-value"></span>';
+        range.min = 20; range.max = 90; range.value = 60;
+      }
+
+      updateSimulator();
+    }
+
+    function calcPostpone(unitId, weeks) {
+      const u = UNITS.find(x => x.id === unitId);
+      const baseRisk = computeRiskScore(u);
+      const currentRisk = baseRisk;
+      const projectedRisk = Math.min(99, baseRisk + weeks * 8 + (u.status === 'yellow' ? 10 : 0));
+      const currentCost = 12000;
+      const projectedCost = 12000 + weeks * 4500 + (projectedRisk > 75 ? 25000 : 0);
+      const recommendedRisk = Math.max(10, baseRisk - 15);
+
+      const months = ['Mnd 1', 'Mnd 2', 'Mnd 3', 'Mnd 4', 'Mnd 5', 'Mnd 6'];
+      const currentLine = months.map((_, i) => currentRisk + i * (weeks * 1.5));
+      const recLine = months.map((_, i) => recommendedRisk + i * 0.5);
+
+      return {
+        kpis: [
+          { label: 'Nåværende kurs – risiko', value: `${projectedRisk}%`, delta: `+${projectedRisk - currentRisk}% etter utsettelse`, type: 'current' },
+          { label: 'Estimert kostnad (utsett)', value: `${(projectedCost / 1000).toFixed(0)}k NOK`, delta: `+${((projectedCost - currentCost) / 1000).toFixed(0)}k vs. plan`, type: 'current' },
+          { label: 'Anbefalt – risiko', value: `${recommendedRisk}%`, delta: 'Ved planlagt service nå', type: 'recommended' },
+        ],
+        chart: { labels: months, current: currentLine, recommended: recLine },
+        chartLabel: 'Risikoscore over tid',
+      };
+    }
+
+    function calcConsumption(unitId, increasePct) {
+      const u = UNITS.find(x => x.id === unitId);
+      const d = liveData[u.id];
+      const baseDays = Math.max(5, Math.round(90 - (d.hours / 8000) * 90));
+      const newDays = Math.max(3, Math.round(baseDays / (1 + increasePct / 100)));
+      const currentCost = Math.round(d.consumption * 30 * 6 * 2.5);
+      const projectedCost = Math.round(currentCost * (1 + increasePct / 100));
+      const recommendedCost = Math.round(currentCost * 0.92);
+
+      const weeks = ['Uke 1', 'Uke 2', 'Uke 3', 'Uke 4', 'Uke 5', 'Uke 6', 'Uke 7', 'Uke 8'];
+      const currentLine = weeks.map((_, i) => baseDays - i * (increasePct / 15));
+      const recLine = weeks.map((_, i) => baseDays + 5 - i * 0.3);
+
+      return {
+        kpis: [
+          { label: 'Nåværende kurs – dager til service', value: `${newDays} dager`, delta: `${baseDays - newDays} dager tidligere`, type: 'current' },
+          { label: 'Estimert 6-mnd kostnad', value: `${(projectedCost / 1000).toFixed(0)}k NOK`, delta: `+${increasePct}% forbruk`, type: 'current' },
+          { label: 'Anbefalt – optimalisert', value: `${(recommendedCost / 1000).toFixed(0)}k NOK`, delta: `Service om ${baseDays} dager`, type: 'recommended' },
+        ],
+        chart: { labels: weeks, current: currentLine, recommended: recLine },
+        chartLabel: 'Dager til servicebehov',
+      };
+    }
+
+    function calcStrategy(proactivePct) {
+      const reactiveDowntime = 48;
+      const proactiveDowntime = Math.round(48 * (1 - proactivePct / 100) * 0.6 + 4);
+      const reactiveCost = 185000;
+      const proactiveCost = Math.round(95000 + (100 - proactivePct) * 800);
+      const savings = reactiveCost - proactiveCost;
+
+      const months = ['Mnd 1', 'Mnd 2', 'Mnd 3', 'Mnd 4', 'Mnd 5', 'Mnd 6'];
+      const currentLine = months.map((_, i) => reactiveCost / 6 * (i + 1));
+      const recLine = months.map((_, i) => proactiveCost / 6 * (i + 1));
+
+      return {
+        kpis: [
+          { label: 'Reaktiv – nedetid (6 mnd)', value: `${reactiveDowntime} timer`, delta: `${(reactiveCost / 1000).toFixed(0)}k NOK totalt`, type: 'current' },
+          { label: 'Reaktiv – total kostnad', value: `${(reactiveCost / 1000).toFixed(0)}k NOK`, delta: 'Uplanlagte stopp', type: 'current' },
+          { label: `Proaktiv (${proactivePct}%)`, value: `${proactiveDowntime}t nedetid`, delta: `Sparer ${(savings / 1000).toFixed(0)}k NOK`, type: 'recommended' },
+        ],
+        chart: { labels: months, current: currentLine, recommended: recLine },
+        chartLabel: 'Akkumulert kostnad (NOK)',
+      };
+    }
+
+    function updateSimulator() {
+      const scenario = document.getElementById('scenario-select').value;
+      const param2 = parseInt(document.getElementById('param-2-range').value);
+      let result;
+
+      if (scenario === 'postpone') {
+        const unitId = document.getElementById('param-1-select').value;
+        const unit = UNITS.find(u => u.id === unitId);
+        document.getElementById('param-1-value').textContent = unit.name;
+        document.getElementById('param-2-value').textContent = `${param2} uker`;
+        result = calcPostpone(unitId, param2);
+      } else if (scenario === 'consumption') {
+        const unitId = document.getElementById('param-1-select').value;
+        const unit = UNITS.find(u => u.id === unitId);
+        document.getElementById('param-1-value').textContent = unit.name;
+        document.getElementById('param-2-value').textContent = `+${param2}%`;
+        result = calcConsumption(unitId, param2);
+      } else {
+        document.getElementById('param-2-value').textContent = `${param2}%`;
+        result = calcStrategy(param2);
+      }
+
+      document.getElementById('sim-kpis').innerHTML = result.kpis.map(k => `
+        <div class="kpi-card ${k.type}">
+          <div class="kpi-label">${k.label}</div>
+          <div class="kpi-value">${k.value}</div>
+          <div class="kpi-delta">${k.delta}</div>
+        </div>
+      `).join('');
+
+      if (scenarioChart) {
+        scenarioChart.data.labels = result.chart.labels;
+        scenarioChart.data.datasets[0].data = result.chart.current;
+        scenarioChart.data.datasets[1].data = result.chart.recommended;
+        scenarioChart.options.plugins.title.text = result.chartLabel;
+        scenarioChart.update('none');
+      }
+    }
+
+    function initScenarioChart() {
+      const ctx = document.getElementById('scenario-chart').getContext('2d');
+      scenarioChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: 'Nåværende kurs',
+              data: [],
+              borderColor: '#f85149',
+              backgroundColor: 'rgba(248, 81, 73, 0.08)',
+              borderWidth: 2,
+              tension: 0.35,
+              fill: true,
+              pointRadius: 3,
+              pointHoverRadius: 5,
+            },
+            {
+              label: 'Anbefalt handling',
+              data: [],
+              borderColor: '#00B5A3',
+              backgroundColor: 'rgba(0, 181, 163, 0.08)',
+              borderWidth: 2,
+              tension: 0.35,
+              fill: true,
+              pointRadius: 3,
+              pointHoverRadius: 5,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { intersect: false, mode: 'index' },
+          plugins: {
+            legend: { display: false },
+            title: {
+              display: true,
+              text: '',
+              color: '#8b949e',
+              font: { size: 11, weight: '500' },
+              padding: { bottom: 12 },
+            },
+          },
+          scales: {
+            x: {
+              grid: { color: 'rgba(48, 54, 61, 0.6)' },
+              ticks: { color: '#6e7681', font: { size: 10 } },
+            },
+            y: {
+              grid: { color: 'rgba(48, 54, 61, 0.6)' },
+              ticks: { color: '#6e7681', font: { size: 10 } },
+            },
+          },
+        },
+      });
+    }
+
+    // ─── Init ───────────────────────────────────────────────────────
+    function init() {
+      initLiveData();
+      renderDataSources();
+      setupTabs();
+      setupPanel();
+      setupSensorTab();
+      renderStats();
+      renderUnits();
+      generateAlerts();
+      renderActionList();
+      renderMaintenanceTab();
+      updateClock();
+
+      setInterval(updateClock, 1000);
+      setInterval(tickLiveData, 3500 + Math.random() * 1500);
+    }
+
+    init();
+  </script>
+</body>
+</html>
